@@ -5,6 +5,7 @@ import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.MusicPlayer
+import com.Lilith.FMusic.dango.fanqie.Fanqie
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.music.MusicSource
 import com.Lilith.FMusic.dango.music.MusicSources
@@ -115,7 +116,8 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val infoW = (leftLimit - infoX - extras - (if (extras > 0f) 12f else 8f)).coerceIn(40f, 220f)
         val title = t?.name ?: I18n.text("Not playing")
         ui.text(ui.trim(title, infoW, 13f, Theme.FONT_SEMIBOLD), infoX, coverBox.y + 9f, 13f, ui.colors.text, Theme.FONT_SEMIBOLD)
-        val playerMessage = MusicPlayer.shownMessage
+        val playerMessage = if (t?.source == MusicSource.FANQIE && MusicPlayer.shownState == MusicPlayer.State.LOADING)
+            com.Lilith.FMusic.dango.fanqie.Fanqie.progress(t) else MusicPlayer.shownMessage
         val sub = when {
             t == null -> "-"
             playerMessage.isNotEmpty() -> I18n.message(playerMessage)
@@ -267,7 +269,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         // 右边喇叭图标的右边缘对齐进度条的右端；窗口窄时先缩短音量条，再窄就不画音量条（按钮不和队列按钮挤在一起）
         val rightEdge = bar.right - PROGRESS_INSET - 14f
         val rightSpace = rightEdge - (cx + queueSpacing + 28f)
-        val buttons = BTN_STEP * 2
+        val buttons = BTN_STEP * 2 + if (quality.narrator) 96f else 0f
         val showVolume = rightSpace >= VOL_GAP + buttons + VOL_MIN
         var tuneX: Float
         if (showVolume) {
@@ -298,10 +300,12 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         }
         // 均衡器：再往左一个
         val eqB = LayoutBounds(tuneX - BTN_STEP, vy - 14f, 32f, 28f)
-        if (!apple) eq.drawButton(eqB, vy)
+        val compactVoice = quality.narrator && eqB.x - queueB.right < 54f
+        if (!apple && !compactVoice) eq.drawButton(eqB, vy) else eq.open = false
         // 音质徽章：放在均衡器左边（用户需求截图的位置）；窗口太窄放不下时不画
-        val qualityW = quality.badgeWidth()
-        val qualityX = eqB.x - 8f - qualityW
+        val badgeRight = if (compactVoice) tuneX else eqB.x
+        val qualityW = if (quality.narrator) (badgeRight - queueB.right - 14f).coerceIn(40f, 88f) else quality.badgeWidth()
+        val qualityX = badgeRight - 8f - qualityW
         if (!MusicPlayer.external && !apple && qualityX >= queueB.right + 6f) {
             quality.drawButton(LayoutBounds(qualityX, vy - 13f, qualityW, 26f))
         } else {
@@ -319,8 +323,9 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
      */
     private fun drawModeButton(b: LayoutBounds, cy: Float) {
         val k = button(b, modeA)
-        val shuffle = MusicPlayer.shuffle
-        val one = MusicPlayer.repeatOne
+        val book = MusicPlayer.shownTrack?.let(Fanqie::owns) == true
+        val shuffle = !book && MusicPlayer.shuffle
+        val one = if (book) Fanqie.repeatChapter else MusicPlayer.repeatOne
         val o = modeA.on.tick(if (shuffle || one) 1f else 0f).coerceIn(0f, 1f)
         val c = mixColor(ui.colors.text, RED, o)
         val mx = b.x + b.width / 2f
@@ -371,6 +376,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             }
         }
         val modeName = when {
+            book -> if (one) "单章循环" else "顺序播放"
             one -> "Repeat one"
             shuffle -> "Shuffle"
             else -> "Play in order"
@@ -378,7 +384,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         ui.tip(b, I18n.text("Play mode") + " · " + I18n.text(modeName), above = true)
         ui.hits += b to {
             modeA.press.v -= 7f
-            Library.showTemporaryStatus(I18n.text(module.cyclePlayMode()), 1_500L)
+            Library.showTemporaryStatus(if (book) Fanqie.cycleMode() else I18n.text(module.cyclePlayMode()), 1_500L)
         }
     }
 
